@@ -1,0 +1,11 @@
+# Take every file exactly as it is committed, with no end-of-line conversion.
+#
+# This machine has core.autocrlf=true globally, which was about to rewrite the
+# LF files (Markdown, everything under webapp/) to CRLF on the next checkout,
+# while the C sources are genuinely CRLF and must stay that way. Mixed endings
+# are already a documented trap here: a literal '\n' pattern in a script silently
+# fails to match a CRLF file, which has caused real bugs in this tree.
+#
+# Freezing conversion off keeps the bytes in the working tree identical to the
+# bytes in the object database, so what a script sees is what git stored.
+* -text
