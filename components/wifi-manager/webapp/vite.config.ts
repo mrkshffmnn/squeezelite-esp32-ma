@@ -34,7 +34,7 @@ export default defineConfig({
     //   VITE_DEVICE=http://192.168.1.42 npm run dev
     proxy: process.env.VITE_DEVICE
       ? {
-          '^/(ap|scan|config|status|messages|commands|connect|reboot|reboot_ota|recovery|flash)\\.json':
+          '^/(ap|scan|config|status|messages|diag|commands|connect|reboot|reboot_ota|recovery|flash)\\.json':
             { target: process.env.VITE_DEVICE, changeOrigin: true },
         }
       : undefined,

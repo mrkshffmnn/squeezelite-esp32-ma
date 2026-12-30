@@ -4,6 +4,7 @@ import { signal } from '@preact/signals';
 import './styles.css';
 import { Header } from './Header';
 import { Overview } from './Dashboard';
+import { Diagnostics } from './Diagnostics';
 import { Player, Network } from './Setup';
 import { Sound } from './Audio';
 import { Presets, Dac, Spdif, Pins, OtherHardware } from './Hardware';
@@ -110,6 +111,7 @@ function App() {
         {ready.value && which === 'dashboard' && (
           <>
             <Overview />
+            <Diagnostics />
             <Logs />
           </>
         )}

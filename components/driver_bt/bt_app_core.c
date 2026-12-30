@@ -14,6 +14,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_bt.h"
+#include "esp_wifi.h"
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
 #include "bt_app_core.h"
@@ -88,6 +89,10 @@ static void bt_app_task_handler(void *arg)
             ESP_LOGE(TAG, "%s initialize controller failed: %s\n", __func__, esp_err_to_name(err));
             goto exit;
         }
+
+        // WiFi and Bluetooth share the radio: the coexistence layer refuses to run both with
+        // modem sleep disabled. network_wifi.c already allows for this, but be certain.
+        esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
 
         if ((err = esp_bt_controller_enable(ESP_BT_MODE_CLASSIC_BT)) != ESP_OK) {
             ESP_LOGE(TAG, "%s enable controller failed: %s\n", __func__, esp_err_to_name(err));

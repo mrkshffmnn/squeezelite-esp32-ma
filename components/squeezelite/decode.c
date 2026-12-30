@@ -22,6 +22,9 @@
 // decode thread
 
 #include "squeezelite.h"
+#if EMBEDDED
+#include "diag.h"
+#endif
 
 log_level loglevel;
 
@@ -98,6 +101,9 @@ static void *decode_thread() {
 				if (decode.state != DECODE_RUNNING) {
 
 					LOG_INFO("decode %s", decode.state == DECODE_COMPLETE ? "complete" : "error");
+#if EMBEDDED
+					if (decode.state == DECODE_ERROR) diag_event(DIAG_DECODE_ERROR, 0, 0);
+#endif
 
 					LOCK_O;
 					if (output.fade_mode) _checkfade(false);

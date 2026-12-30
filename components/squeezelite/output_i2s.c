@@ -48,6 +48,7 @@ sure that using rate_delay would fix that
 #include "accessors.h"
 #include "equalizer.h"
 #include "globdefs.h"
+#include "diag.h"
 
 #define LOCK   mutex_lock(outputbuf->mutex)
 #define UNLOCK mutex_unlock(outputbuf->mutex)
@@ -524,6 +525,7 @@ static void output_thread_i2s(void *arg) {
 	int discard = 0;
 	uint32_t fullness = gettime_ms();
 	bool synced;
+	bool dma_primed = false;		// "fullness" is the time of the previous write
 	output_state state = OUTPUT_OFF - 1;
         
 	while (running) {
@@ -560,6 +562,7 @@ static void output_thread_i2s(void *arg) {
 				i2s_stop(CONFIG_I2S_NUM);
 				adac->power(ADAC_STANDBY);
 			}
+			dma_primed = false;
 			usleep(100000);
 			continue;
 		} else if (output.state == OUTPUT_STOPPED) {
@@ -601,6 +604,7 @@ static void output_thread_i2s(void *arg) {
 		
 		if (!isI2SStarted ) {
 			isI2SStarted = true;
+			dma_primed = false;
 			LOG_INFO("Restarting I2S.");
 			i2s_zero_dma_buffer(CONFIG_I2S_NUM);
 			i2s_start(CONFIG_I2S_NUM);
@@ -618,6 +622,7 @@ static void output_thread_i2s(void *arg) {
 				discard = DMA_BUF_COUNT * DMA_BUF_LEN * BYTES_PER_FRAME;
 			*/		
 			}	
+			dma_primed = false;
 			i2s_config.sample_rate = output.current_sample_rate;
 			i2s_set_sample_rates(CONFIG_I2S_NUM, spdif.enabled ? i2s_config.sample_rate * 2 : i2s_config.sample_rate);
 			i2s_zero_dma_buffer(CONFIG_I2S_NUM);
@@ -627,6 +632,9 @@ static void output_thread_i2s(void *arg) {
 		
 		// run equalizer
 		equalizer_process(obuf, oframes * BYTES_PER_FRAME);
+
+		// the DMA was full after the previous write, so it has run dry if that is too long ago
+		if (dma_primed && state == OUTPUT_RUNNING) diag_i2s_gap(gettime_ms() - fullness, dma_buf_frames * 1000 / i2s_config.sample_rate);
 
 		// we assume that here we have been able to entirely fill the DMA buffers
 		if (spdif.enabled) {
@@ -649,6 +657,7 @@ static void output_thread_i2s(void *arg) {
 		}
 
 		fullness = gettime_ms();
+		dma_primed = true;
 
 		if (bytes != oframes * BYTES_PER_FRAME) {
 			LOG_WARN("I2S DMA Overflow! available bytes: %d, I2S wrote %d bytes", oframes * BYTES_PER_FRAME, bytes);

@@ -93,6 +93,7 @@ adding hardware fields.
 
 ```
 GET    /ap.json /scan.json /config.json /status.json /messages.json /commands.json
+       /diag.json?since=<seq>
 POST   /commands.json /config.json /connect.json /reboot.json /reboot_ota.json
        /recovery.json /flash.json
 DELETE /connect.json
@@ -207,6 +208,28 @@ binary noise.
 
 Useful console commands: `free`, `heap`, `tasks`, `nvs_get`, `nvs_set`,
 `restart`, `restart_ota`, `recovery`.
+
+### Dropouts
+
+Every audible gap and its likely causes are counted by `components/tools/diag.c`
+and served by `GET /diag.json`: buffer underruns, late I2S writes, sync
+corrections, stream stalls, WiFi and server drops. `diag.h` documents each event
+and its two values. The device keeps the last 256 events, in RAM only, so record
+them from another machine:
+
+```bash
+python tools/diag_collect.py <speaker> [<speaker> ...]   # appends to diag-logs/
+python tools/diag_collect.py --summary
+```
+
+`diag_event()` is called from the output task: it must never log, block or allocate.
+
+WiFi modem sleep delays everything the server sends by up to a beacon interval
+(about 100 ms). Music Assistant 2.10 corrects a player that runs ahead with a
+pause plus "resume at time X", often under 40 ms ahead, so with sleep on most of
+those arrive too late and do nothing (`sync_late`). Sleep is therefore off, except
+when Bluetooth is enabled: the radio is shared and ESP-IDF does not allow it. The
+choice is made once at boot by `network_wifi_apply_power_save()`.
 
 ## Conventions
 

@@ -27,6 +27,10 @@ Copyright (c) 2017-2021 Sebastien L
 #include "network_wifi.h"
 #include "network_status.h"
 #include "tools.h"
+#include "diag.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
 
 #define HTTP_STACK_SIZE	(5*1024)
 const char str_na[]="N/A";
@@ -1135,6 +1139,75 @@ esp_err_t status_get_handler(httpd_req_t *req){
 	return ESP_OK;
 }
 
+
+/* GET /diag.json?since=<seq>: counters since boot, and the events from <seq> on, oldest
+   first. At most DIAG_MAX_EVENTS at once; continue from "next" while "more" is set.
+   Formatted directly rather than with cJSON, whose many small nodes would come out of
+   internal RAM. */
+#define DIAG_MAX_EVENTS	100
+#define DIAG_BUFFER_SIZE (2048 + DIAG_MAX_EVENTS * 80)
+
+esp_err_t diag_get_handler(httpd_req_t *req){
+	static const char * const reset_reasons[] = { "unknown", "power on", "external pin", "restart", "crash",
+		"interrupt watchdog", "task watchdog", "watchdog", "deep sleep", "brownout", "sdio" };
+	extern esp_reset_reason_t xReason;
+	char query[32], value[12];
+	uint32_t since = 0;
+	diag_stats_t stats;
+	diag_event_t event;
+	wifi_ap_record_t ap;
+	wifi_ps_type_t ps = WIFI_PS_NONE;
+	size_t n = 0;
+
+	if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+		httpd_query_key_value(query, "since", value, sizeof(value)) == ESP_OK) {
+		since = strtoul(value, NULL, 10);
+	}
+
+	char *buf = malloc_init_external(DIAG_BUFFER_SIZE);
+	if (!buf) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+
+// every append is bounded, and a full buffer leaves n at its end rather than past it
+#define ADD(...) do { \
+		int len = snprintf(buf + n, DIAG_BUFFER_SIZE - n, __VA_ARGS__); \
+		if (len > 0) n = MIN(n + len, DIAG_BUFFER_SIZE - 1); \
+	} while (0)
+
+	diag_get_stats(&stats);
+	ADD("{\"boot\":%u,\"uptime_ms\":%lld,\"reset\":\"%s\",\"recovery\":%d", stats.boot_id, esp_timer_get_time() / 1000,
+		xReason < sizeof(reset_reasons) / sizeof(*reset_reasons) ? reset_reasons[xReason] : "unknown", is_recovery_running);
+
+	esp_wifi_get_ps(&ps);
+	ADD(",\"wifi\":{\"sleep\":%s", ps == WIFI_PS_NONE ? "false" : "true");
+	if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ADD(",\"rssi\":%d,\"channel\":%d", ap.rssi, ap.primary);
+
+	ADD("},\"heap\":{\"int\":%u,\"int_min\":%u,\"int_block\":%u,\"ext\":%u,\"ext_min\":%u}",
+		heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+		heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+		heap_caps_get_free_size(MALLOC_CAP_SPIRAM), heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+
+	ADD(",\"play\":{\"running\":%s,\"rate\":%u,\"out_ms\":%u,\"out_ms_min\":%d,\"stream_bytes\":%u,\"stream_bytes_min\":%d}",
+		stats.running ? "true" : "false", stats.rate, stats.out_ms, stats.out_ms_min, stats.stream_bytes, stats.stream_bytes_min);
+
+	ADD(",\"underrun_ms\":%u,\"skip_ms\":%u,\"max_ms\":{\"i2s\":%u,\"server\":%u,\"stream\":%u},\"count\":{",
+		stats.underrun_ms, stats.skip_ms, stats.i2s_gap_max, stats.server_gap_max, stats.stream_gap_max);
+	for (int i = 0; i < DIAG_TYPES; i++) ADD("%s\"%s\":%u", i ? "," : "", diag_name(i), stats.count[i]);
+
+	ADD("},\"events\":[");
+	int count = 0;
+	for (; count < DIAG_MAX_EVENTS && diag_get_event(since, &event); count++) {
+		ADD("%s[%u,%lld,\"%s\",%d,%d]", count ? "," : "", event.seq, event.ms, diag_name(event.type), event.v1, event.v2);
+		since = event.seq + 1;
+	}
+	ADD("],\"next\":%u,\"more\":%s}", since, diag_get_event(since, &event) ? "true" : "false");
+#undef ADD
+
+	httpd_resp_set_type(req, "application/json");
+	httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+	esp_err_t err = httpd_resp_send(req, buf, n);
+	free(buf);
+	return err;
+}
 
 esp_err_t err_handler(httpd_req_t *req, httpd_err_code_t error){
 	esp_err_t err = ESP_OK;

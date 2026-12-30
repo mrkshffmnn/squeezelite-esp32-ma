@@ -63,6 +63,26 @@ export interface Message {
   current_time?: number;
 }
 
+/** [sequence number, ms since boot, type, value, value], see components/tools/diag.h */
+export type DiagEvent = [number, number, string, number, number];
+
+export interface Diag {
+  boot: number;
+  uptime_ms: number;
+  reset: string;
+  wifi: { sleep: boolean; rssi?: number; channel?: number };
+  heap: { int: number; int_min: number; int_block: number; ext: number; ext_min: number };
+  /** The _min levels are the lowest of the last 10 s, -1 when not playing. */
+  play: { running: boolean; rate: number; out_ms: number; out_ms_min: number; stream_bytes: number; stream_bytes_min: number };
+  underrun_ms: number;
+  skip_ms: number;
+  max_ms: { i2s: number; server: number; stream: number };
+  count: Record<string, number>;
+  events: DiagEvent[];
+  next: number;
+  more: boolean;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -102,6 +122,7 @@ async function request<T>(url: string, init?: RequestInit, parse = true): Promis
 export const getStatus = () => request<Status>('/status.json');
 export const getConfig = () => request<ConfigPayload>('/config.json');
 export const getAccessPoints = () => request<AccessPoint[]>('/ap.json');
+export const getDiag = (since: number) => request<Diag>(`/diag.json?since=${since}`);
 export const getMessages = () => request<Message[]>('/messages.json');
 export const getCommands = () => request<unknown>('/commands.json');
 

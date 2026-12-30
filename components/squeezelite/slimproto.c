@@ -24,6 +24,9 @@
 
 #include "squeezelite.h"
 #include "slimproto.h"
+#if EMBEDDED
+#include "diag.h"
+#endif
 
 static log_level loglevel;
 
@@ -112,6 +115,9 @@ void slimproto_send_packet(u8_t *packet, size_t len) {
 				usleep(1000);
 				continue;
 			}
+#if EMBEDDED
+			diag_event(DIAG_SEND_FAIL, n < 0 ? last_error() : 0, len);
+#endif
 			LOG_INFO("failed writing to socket: %s", strerror(last_error()));
 			return;
 		}
@@ -295,6 +301,25 @@ void sendIR(u32_t code, u32_t ts) {
 }
 #endif
 
+#if EMBEDDED
+/* Music Assistant corrects a player that runs ahead with a pause immediately followed
+   by an unpause at a given time, often only a few ms later. When the command takes
+   longer than that to get here, that time has passed and nothing is corrected. */
+static u32_t paused_at;		// a running output was paused, 0 otherwise
+
+static void diag_unpause(u32_t jiffies) {
+	u32_t now = gettime_ms();
+	s32_t lead = jiffies ? (s32_t) (jiffies - now) : 0;
+
+	if (paused_at && jiffies && now - paused_at < 1000) {
+		diag_event(lead > 0 ? DIAG_SYNC_PAUSE : DIAG_SYNC_LATE, lead, now - paused_at);
+	} else {
+		diag_event(DIAG_PLAY_START, lead, 0);
+	}
+	paused_at = 0;
+}
+#endif
+
 static void process_strm(u8_t *pkt, int len) {
 	struct strm_packet *strm = (struct strm_packet *)pkt;
 
@@ -327,6 +352,10 @@ static void process_strm(u8_t *pkt, int len) {
 		{
 			unsigned interval = unpackN(&strm->replay_gain);
 			LOCK_O;
+#if EMBEDDED
+			paused_at = !interval && output.state == OUTPUT_RUNNING ? gettime_ms() : 0;
+			if (interval) diag_event(DIAG_SYNC_PAUSE, interval, 0);
+#endif
 			output.pause_frames = interval * status.current_sample_rate / 1000;
 			if (interval) {
 				output.state = OUTPUT_PAUSE_FRAMES;
@@ -346,12 +375,18 @@ static void process_strm(u8_t *pkt, int len) {
 			output.skip_frames = interval * status.current_sample_rate / 1000;
 			output.state = OUTPUT_SKIP_FRAMES;				
 			UNLOCK_O;
+#if EMBEDDED
+			diag_event(DIAG_SYNC_SKIP, interval, 0);
+#endif
 			LOG_DEBUG("skip ahead interval: %u", interval);
 		}
 		break;
 	case 'u':
 		{
 			unsigned jiffies = unpackN(&strm->replay_gain);
+#if EMBEDDED
+			diag_unpause(jiffies);
+#endif
 			LOCK_O;
 			output.state = jiffies ? OUTPUT_START_AT : OUTPUT_RUNNING;
 			output.start_at = jiffies;
@@ -374,6 +409,9 @@ static void process_strm(u8_t *pkt, int len) {
 			
 			autostart = strm->autostart - '0';
 
+#if EMBEDDED
+			diag_event(DIAG_STREAM_START, strm->format, 0);
+#endif
 			sendSTAT("STMf", 0);
 			if (header_len > MAX_HEADER -1) {
 				LOG_WARN("header too long: %u", header_len);
@@ -589,6 +627,9 @@ static void slimproto_run() {
 	static u32_t last = 0;
 	event_handle ehandles[2];
 	int timeouts = 0;
+#if EMBEDDED
+	u32_t last_rx = gettime_ms();
+#endif
 	
 	set_readwake_handles(ehandles, sock, wake_e);
 
@@ -613,6 +654,11 @@ static void slimproto_run() {
 					expect -= n;
 					got += n;
 					if (expect == 0) {
+#if EMBEDDED
+						now = gettime_ms();
+						diag_server_gap(now - last_rx);
+						last_rx = now;
+#endif
 						process(buffer, got);
 						got = 0;
 					}
@@ -1036,7 +1082,14 @@ void slimproto(log_level level, char *server, u8_t mac[6], const char *name, con
 			if (server_notify) (*server_notify)(slimproto_ip, slimproto_hport, slimproto_cport);
 #endif
 
+#if EMBEDDED
+			u32_t since = gettime_ms();
+			diag_event(DIAG_SERVER_UP, 0, 0);
+#endif
 			slimproto_run();
+#if EMBEDDED
+			diag_event(DIAG_SERVER_DOWN, (gettime_ms() - since) / 1000, 0);
+#endif
 
 			if (!reconnect) {
 				reconnect = true;

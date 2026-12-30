@@ -6,24 +6,24 @@ extern const uint8_t _favicon_32x32_png_start[] asm("_binary_favicon_32x32_png_s
 extern const uint8_t _favicon_32x32_png_end[] asm("_binary_favicon_32x32_png_end");
 extern const uint8_t _index_html_gz_start[] asm("_binary_index_html_gz_start");
 extern const uint8_t _index_html_gz_end[] asm("_binary_index_html_gz_end");
-extern const uint8_t _index_DMpNv5CV_js_gz_start[] asm("_binary_index_DMpNv5CV_js_gz_start");
-extern const uint8_t _index_DMpNv5CV_js_gz_end[] asm("_binary_index_DMpNv5CV_js_gz_end");
+extern const uint8_t _index_CCNJcYPE_js_gz_start[] asm("_binary_index_CCNJcYPE_js_gz_start");
+extern const uint8_t _index_CCNJcYPE_js_gz_end[] asm("_binary_index_CCNJcYPE_js_gz_end");
 const char * resource_lookups[] = {
 	"/css/index.4rD5BDAd.css.gz",
 	"/favicon-32x32.png",
 	"/index.html.gz",
-	"/js/index.DMpNv5CV.js.gz",
+	"/js/index.CCNJcYPE.js.gz",
 ""
 };
 const uint8_t * resource_map_start[] = {
 	_index_4rD5BDAd_css_gz_start,
 	_favicon_32x32_png_start,
 	_index_html_gz_start,
-	_index_DMpNv5CV_js_gz_start,
+	_index_CCNJcYPE_js_gz_start,
 };
 const uint8_t * resource_map_end[] = {
 	_index_4rD5BDAd_css_gz_end,
 	_favicon_32x32_png_end,
 	_index_html_gz_end,
-	_index_DMpNv5CV_js_gz_end,
+	_index_CCNJcYPE_js_gz_end,
 };

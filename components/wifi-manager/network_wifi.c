@@ -4,6 +4,7 @@
 #include "network_wifi.h"
 #include <string.h>
 #include "cJSON.h"
+#include "diag.h"
 #include "dns_server.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -474,6 +475,44 @@ esp_netif_t* network_wifi_get_interface() {
 esp_netif_t* network_wifi_get_ap_interface() {
     return wifi_ap_netif;
 }
+/* Whether anything is going to start Bluetooth: the sink, or squeezelite with -o bt */
+static bool network_wifi_bluetooth_configured() {
+    bool enabled = true;
+    char* value = config_alloc_get(NVS_TYPE_STR, "enable_bt_sink");
+    if (value) {
+        enabled = strcmp(value, "1") == 0 || strcasecmp(value, "y") == 0;
+        free(value);
+    }
+    value = config_alloc_get(NVS_TYPE_STR, "autoexec1");
+    if (value) {
+        const char* p = strstr(value, "-o");
+        if (p) {
+            p += 2;
+            p += strspn(p, " \"");
+            enabled |= strncasecmp(p, "bt", 2) == 0;
+        }
+        free(value);
+    }
+    return enabled;
+}
+
+static void network_wifi_apply_power_save() {
+    /* Decided once: the setting can be changed while Bluetooth keeps running until the
+       next restart, and disabling modem sleep then is precisely what is not allowed. */
+    static bool decided = false;
+    static wifi_ps_type_t mode;
+    if (!decided) {
+        mode = network_wifi_bluetooth_configured() ? STA_POWER_SAVE_WITH_BT : STA_POWER_SAVE;
+        decided = true;
+    }
+    esp_err_t err = esp_wifi_set_ps(mode);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Error setting wifi power save: %s", esp_err_to_name(err));
+    } else {
+        ESP_LOGI(TAG, "Wifi modem sleep is %s", mode == WIFI_PS_NONE ? "off" : "on, required by Bluetooth");
+    }
+}
+
 esp_err_t network_wifi_set_sta_mode() {
     if (!wifi_netif) {
         ESP_LOGE(TAG, "Wifi not initialized. Cannot set sta mode");
@@ -489,6 +528,7 @@ esp_err_t network_wifi_set_sta_mode() {
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Error starting wifi: %s", esp_err_to_name(err));
         }
+        network_wifi_apply_power_save();
     }
     return err;
 }
@@ -744,9 +784,15 @@ static void network_wifi_event_handler(void* arg, esp_event_base_t event_base, i
             }
             FREE_AND_NULL(bssid);
             FREE_AND_NULL(ssid);
+            diag_event(DIAG_WIFI_UP, s->channel, 0);
             network_async(EN_CONNECTED);
 
         } break;
+
+        case WIFI_EVENT_STA_BEACON_TIMEOUT:
+            ESP_LOGW(TAG, "WIFI_EVENT_STA_BEACON_TIMEOUT");
+            diag_event(DIAG_WIFI_BEACON, 0, 0);
+            break;
 
         case WIFI_EVENT_STA_DISCONNECTED: {
             //		    		structwifi_event_sta_disconnected_t
@@ -766,6 +812,7 @@ static void network_wifi_event_handler(void* arg, esp_event_base_t event_base, i
             //		    		uint8_t reason
             //		    		reason of disconnection
             wifi_event_sta_disconnected_t* s = (wifi_event_sta_disconnected_t*)event_data;
+            diag_event(DIAG_WIFI_DOWN, s->reason, 0);
             char* bssid = network_manager_alloc_get_mac_string(s->bssid);
             ESP_LOGW(TAG, "WIFI_EVENT_STA_DISCONNECTED. From BSSID: %s, reason code: %d (%s)", STR_OR_BLANK(bssid), s->reason, get_disconnect_code_desc(s->reason));
             FREE_AND_NULL(bssid);
@@ -950,14 +997,7 @@ esp_netif_t* network_wifi_config_ap() {
         return wifi_ap_netif;
     }
 
-    msg = "Setting wifi power save";
-    ESP_LOGD(TAG, "%s (%d)", msg, DEFAULT_STA_POWER_SAVE);
-
-    if ((err = esp_wifi_set_ps(DEFAULT_STA_POWER_SAVE)) != ESP_OK) /* stop AP DHCP server */
-    {
-        ESP_LOGE(TAG, "%s failed. Error %s", msg, esp_err_to_name(err));
-        return wifi_ap_netif;
-    }
+    network_wifi_apply_power_save();
 
     ESP_LOGD(TAG, "Done configuring Soft Access Point");
     return wifi_ap_netif;

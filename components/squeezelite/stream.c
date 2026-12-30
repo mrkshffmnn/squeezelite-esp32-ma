@@ -26,6 +26,9 @@
 #endif
 
 #include "squeezelite.h"
+#if EMBEDDED
+#include "diag.h"
+#endif
 
 #include <fcntl.h>
 
@@ -164,6 +167,9 @@ static bool running = true;
 static void _disconnect(stream_state state, disconnect_code disconnect) {
 	stream.state = state;
 	stream.disconnect = disconnect;
+#if EMBEDDED
+	diag_event(DIAG_STREAM_END, disconnect, stream.bytes / 1024);
+#endif
     if (ogg.state == OGG_PAGE && ogg.data) free(ogg.data);
     ogg.data = NULL;
 #if USE_SSL
@@ -312,6 +318,9 @@ static void stream_ogg(size_t n) {
 }
 
 static void *stream_thread() {
+#if EMBEDDED
+	u32_t last_rx = 0;		// 0 while not waiting for audio data
+#endif
 
 	while (running) {
 
@@ -324,6 +333,9 @@ static void *stream_thread() {
 
 		if (fd < 0 || !space || stream.state <= STREAMING_WAIT) {
 			UNLOCK;
+#if EMBEDDED
+			last_rx = 0;
+#endif
 			usleep(space ? 100000 : 25000);
 			continue;
 		}
@@ -494,6 +506,11 @@ static void *stream_thread() {
 					}
 					
 					if (n > 0) {
+#if EMBEDDED
+						u32_t now = gettime_ms();
+						if (last_rx) diag_stream_gap(now - last_rx, _buf_used(streambuf));
+						last_rx = now;
+#endif
                         stream_ogg(n);
 						_buf_inc_writep(streambuf, n);
 						stream.bytes += n;
@@ -664,6 +681,9 @@ void stream_sock(u32_t ip, u16_t port, bool use_ssl, bool use_ogg, const char *h
 
 	if (connect_timeout(sock, (struct sockaddr *) &addr, sizeof(addr), 10) < 0) {
 		LOG_INFO("unable to connect to server");
+#if EMBEDDED
+		diag_event(DIAG_STREAM_END, UNREACHABLE, 0);
+#endif
 		LOCK;
 		stream.state = DISCONNECT;
 		stream.disconnect = UNREACHABLE;

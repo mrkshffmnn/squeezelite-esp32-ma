@@ -217,12 +217,13 @@ bool network_is_interface_connected(esp_netif_t * interface);
  */
 #define DEFAULT_STA_ONLY 					1
 
-/** @brief Defines if wifi power save shall be enabled.
- *  Value: WIFI_PS_NONE for full power (wifi modem always on)
- *  Value: WIFI_PS_MODEM for power save (wifi modem sleep periodically)
- *  Note: Power save is only effective when in STA only mode
+/** @brief WiFi power save, chosen once at start by network_wifi_apply_power_save().
+ *  These are mains powered, and a sleeping radio delays everything the server sends by up
+ *  to a beacon interval (~100 ms), which is longer than most multi-room sync corrections.
+ *  Modem sleep cannot be disabled while Bluetooth is running, as they share the radio.
  */
-#define DEFAULT_STA_POWER_SAVE 				WIFI_PS_MIN_MODEM
+#define STA_POWER_SAVE 						WIFI_PS_NONE
+#define STA_POWER_SAVE_WITH_BT 				WIFI_PS_MIN_MODEM
 
 
 void network_reboot_ota(char * url);

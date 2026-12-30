@@ -29,3 +29,6 @@ claude.md
 
 # Local tool settings: machine paths and personal identifiers.
 .claude/
+
+# Recordings of tools/diag_collect.py: contain device names and addresses.
+diag-logs/

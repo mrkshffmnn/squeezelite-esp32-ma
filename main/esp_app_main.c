@@ -40,6 +40,7 @@
 #include "accessors.h"
 #include "cmd_system.h"
 #include "tools.h"
+#include "diag.h"
 
 const char unknown_string_placeholder[] = "unknown";
 const char null_string_placeholder[] = "null";
@@ -308,6 +309,7 @@ void app_main()
 	is_recovery_running = (running->subtype == ESP_PARTITION_SUBTYPE_APP_FACTORY);
 	xReason = esp_reset_reason();
 	ESP_LOGI(TAG,"Reset reason is: %u", xReason);
+	diag_event(DIAG_BOOT, xReason, is_recovery_running);
 	if(!is_recovery_running )  {
 		/* unscheduled restart (HW, Watchdog or similar) thus increment dynamic
 	 	* counter then log current boot statistics as a warning */

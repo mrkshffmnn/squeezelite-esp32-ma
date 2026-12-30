@@ -41,6 +41,12 @@ bool user_rates = false;
 #define LOCK   mutex_lock(outputbuf->mutex)
 #define UNLOCK mutex_unlock(outputbuf->mutex)
 
+#if EMBEDDED
+#include "diag.h"
+extern struct buffer *streambuf;
+extern struct decodestate decode;
+#endif
+
 // functions starting _* are called with mutex locked
 
 frames_t _output_frames(frames_t avail) {
@@ -108,6 +114,12 @@ frames_t _output_frames(frames_t avail) {
 		}
 	}
 	
+#if EMBEDDED
+	// slimproto only: a paused Bluetooth source legitimately leaves the buffer empty
+	diag_output(output.state == OUTPUT_RUNNING && !output.external, decode.state == DECODE_RUNNING,
+				output.current_sample_rate, frames, _buf_used(streambuf));
+#endif
+
 	// play silence if buffering or no frames
 	if (output.state <= OUTPUT_BUFFER || frames == 0) {
 		silence = true;
